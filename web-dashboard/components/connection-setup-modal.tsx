@@ -11,53 +11,44 @@ import { Wifi } from "lucide-react"
 interface ConnectionSetupModalProps {
   isOpen: boolean
   onClose: () => void
-  onSave: (espIp: string) => void
+  onSave: (hostAddress: string) => void
   initialValue?: string
 }
 
 export function ConnectionSetupModal({ isOpen, onClose, onSave, initialValue = "" }: ConnectionSetupModalProps) {
-  const [espIp, setEspIp] = useState(initialValue)
+  const [hostAddress, setHostAddress] = useState(initialValue)
   const [isValidating, setIsValidating] = useState(false)
   const [error, setError] = useState("")
 
-  // keep local state in sync when initialValue changes
   useEffect(() => {
-    setEspIp(initialValue)
+    setHostAddress(initialValue)
   }, [initialValue])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
 
-    // Basic validation
-    if (!espIp.trim()) {
+    if (!hostAddress.trim()) {
       setError("Please enter an IP address or domain name")
       return
     }
 
-    // Remove protocol if included
-    let cleanIp = espIp.trim()
-    if (cleanIp.startsWith("http://")) {
-      cleanIp = cleanIp.substring(7)
-    } else if (cleanIp.startsWith("https://")) {
-      cleanIp = cleanIp.substring(8)
+    let cleanedAddress = hostAddress.trim()
+    if (cleanedAddress.startsWith("http://")) {
+      cleanedAddress = cleanedAddress.substring(7)
+    } else if (cleanedAddress.startsWith("https://")) {
+      cleanedAddress = cleanedAddress.substring(8)
     }
 
-    // Remove any path or port
-    cleanIp = cleanIp.split("/")[0]
-
-    // Don't split on port as we need to keep it
-    // cleanIp = cleanIp.split(":")[0]
+    cleanedAddress = cleanedAddress.split("/")[0]
 
     setIsValidating(true)
 
     try {
-      // We'll just validate the format, not actually ping the ESP
-      // In a real app, you might want to check if the ESP is reachable
-      onSave(cleanIp)
+      onSave(cleanedAddress)
     } catch (error) {
-      console.error("Error saving ESP IP:", error)
-      setError("Failed to save ESP IP address")
+      console.error("Error saving host address:", error)
+      setError("Failed to save device address")
     } finally {
       setIsValidating(false)
     }
@@ -68,26 +59,26 @@ export function ConnectionSetupModal({ isOpen, onClose, onSave, initialValue = "
         <DialogHeader>
           <DialogTitle className="text-2xl font-bold flex items-center gap-2">
             <Wifi className="h-5 w-5 text-teal-500 animate-pulse" />
-            Configure ESP32 Polling
+            Configure Device Connection
           </DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-4">
           <div className="space-y-2">
-            <Label htmlFor="espIp" className="text-sm font-medium text-gray-700 dark:text-gray-300">
-              ESP32 IP Address or Hostname
+            <Label htmlFor="hostAddress" className="text-sm font-medium text-gray-700 dark:text-gray-300">
+              Device IP Address or Hostname
             </Label>
             <Input
-              id="espIp"
-              value={espIp}
-              onChange={(e) => setEspIp(e.target.value)}
-              placeholder="e.g. 192.168.1.100 or esp32.local"
+              id="hostAddress"
+              value={hostAddress}
+              onChange={(e) => setHostAddress(e.target.value)}
+              placeholder="e.g. 192.168.1.100 or device.local"
               className="border-teal-500/20 focus-visible:ring-teal-500"
               required
             />
             {error && <p className="text-sm text-red-500">{error}</p>}
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              The dashboard will poll <code>http://{`[your-input]`}/</code> every second to fetch slot data.
+              The monitor will poll <code>http://{`[your-input]`}/</code> every 2 seconds to fetch availability data.
             </p>
           </div>
 
@@ -102,7 +93,7 @@ export function ConnectionSetupModal({ isOpen, onClose, onSave, initialValue = "
               disabled={isValidating}
               className="bg-gradient-to-r from-teal-500 to-emerald-500 text-white hover:from-teal-600 hover:to-emerald-600"
             >
-              {isValidating ? "Saving..." : initialValue ? "Update Polling" : "Start Polling"}
+              {isValidating ? "Saving..." : initialValue ? "Update Connection" : "Start Polling"}
             </Button>
           </DialogFooter>
         </form>

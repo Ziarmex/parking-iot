@@ -7,8 +7,8 @@ import { ThemeProvider } from "@/components/theme-provider"
 const inter = Inter({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "Smart Parking System",
-  description: "Monitor and reserve parking slots in real-time",
+  title: "Proximity Detection Monitor",
+  description: "Real-time space availability monitoring system",
 }
 
 export default function RootLayout({

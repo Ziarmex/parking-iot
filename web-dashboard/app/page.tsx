@@ -27,109 +27,96 @@ import {
   DropdownMenuSeparator,
 } from "@radix-ui/react-dropdown-menu"
 
-// Simplified slot type
-interface Slot {
-  slotId: number
-  occupied: boolean
-  distance: number | null
+interface SpaceUnit {
+  unitId: number
+  inUse: boolean
+  range: number | null
 }
 
 export default function Dashboard() {
   const router = useRouter()
 
-  // ESP32 IP & setup modal
-  const [espIp, setEspIp] = useState<string>("")
-  const [showSetupModal, setShowSetupModal] = useState(false)
+  const [hostAddress, setHostAddress] = useState<string>("")
+  const [showConfigModal, setShowConfigModal] = useState(false)
 
-  // Polling hook
-  const { parkingSlots: slots, lastError, start, stop } = useHttpPolling(espIp)
+  const { spaceUnits: units, errorState, beginPolling, haltPolling } = useHttpPolling(hostAddress)
   const [isLoading, setIsLoading] = useState(false)
 
-  // Track negative distance timestamps
-  const disconnectTimestamps = useRef<Record<number, number>>({})
+  const disconnectionTimestamps = useRef<Record<number, number>>({})
 
-  // Load saved ESP IP on mount
-  
   useEffect(() => {
-    const saved = localStorage.getItem("esp_ip")
-    if (saved) {
-      setEspIp(saved)
-      start(saved)
+    const stored = localStorage.getItem("device_host")
+    if (stored) {
+      setHostAddress(stored)
+      beginPolling(stored)
       setIsLoading(true)
     } else {
-      setShowSetupModal(true)
+      setShowConfigModal(true)
     }
-  }, [start])
+  }, [beginPolling])
 
-  // Show errors as toast
   useEffect(() => {
-    if (lastError) {
+    if (errorState) {
       toast({
-        title: "Polling Error",
-        description: lastError,
+        title: "Data Retrieval Error",
+        description: errorState,
         variant: "destructive",
       })
       setIsLoading(false)
     } else {
       setIsLoading(false)
     }
-  }, [lastError])
+  }, [errorState])
 
-  const handleChangeEspIp = () => setShowSetupModal(true)
+  const handleChangeHost = () => setShowConfigModal(true)
 
-  const handleSetupEsp = (ip: string) => {
-    localStorage.setItem("esp_ip", ip)
-    setEspIp(ip)
-    setShowSetupModal(false)
+  const handleConfigureHost = (address: string) => {
+    localStorage.setItem("device_host", address)
+    setHostAddress(address)
+    setShowConfigModal(false)
     toast({
-      title: "Starting polling",
-      description: `http://${ip}/ every 1s`,
+      title: "Polling initiated",
+      description: `http://${address}/ every 2s`,
     })
-    start(ip)
+    beginPolling(address)
     setIsLoading(true)
   }
 
-  const isConnected = !!espIp && !lastError
+  const isConnected = !!hostAddress && !errorState
 
-  // Determine slot status, including disconnection and danger
-  const getSlotStatus = (slot: Slot) => {
-    const now = Date.now()
-    if (slot.distance !== null && slot.distance < 0) {
-      // record first negative timestamp
-      if (!disconnectTimestamps.current[slot.slotId]) {
-        disconnectTimestamps.current[slot.slotId] = now
+  const determineUnitState = (unit: SpaceUnit) => {
+    const currentTime = Date.now()
+    if (unit.range !== null && unit.range < 0) {
+      if (!disconnectionTimestamps.current[unit.unitId]) {
+        disconnectionTimestamps.current[unit.unitId] = currentTime
       }
-      // if negative for > 3s, treat as disconnected
-      if (now - disconnectTimestamps.current[slot.slotId] > 1000) {
+      if (currentTime - disconnectionTimestamps.current[unit.unitId] > 1000) {
         return 'disconnected'
       }
     } else {
-      // reset if valid distance
-      delete disconnectTimestamps.current[slot.slotId]
+      delete disconnectionTimestamps.current[unit.unitId]
     }
     
-    // Check for danger zone (distance between 1 and 5 cm)
-    if (slot.distance !== null && slot.distance >= 1 && slot.distance <= 5) {
+    if (unit.range !== null && unit.range >= 1 && unit.range <= 5) {
       return 'danger'
     }
     
-    return slot.occupied ? 'occupied' : 'vacant'
+    return unit.inUse ? 'occupied' : 'vacant'
   }
 
   return (
     <div className="relative min-h-screen bg-gradient-to-b from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-950">
       <Toaster />
       <div className="container mx-auto py-8 px-4">
-        {/* Header */}
         <header className="mb-8 flex flex-col-reverse gap-4 md:flex-row md:items-center md:justify-between">
           <div className="text-center md:text-left mb-4 md:mb-0">
             <h1 className="text-4xl font-extrabold mb-2 text-transparent bg-clip-text bg-gradient-to-r from-teal-400 to-emerald-400">
-              Smart Parking Dashboard
+              Proximity Detection Monitor
             </h1>
             <div className="flex items-center justify-center md:justify-start gap-2 text-gray-600 dark:text-gray-400">
               <p className="font-medium">
                 {isConnected
-                  ? `Polling http://${espIp}/ every 1s`
+                  ? `Polling http://${hostAddress}/ every 2s`
                   : "Not connected"}
               </p>
               {isConnected ? <Wifi className="text-green-500" /> : <WifiOff className="animate-pulse text-red-500" />}
@@ -140,7 +127,7 @@ export default function Dashboard() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setShowSetupModal(true)}
+                onClick={() => setShowConfigModal(true)}
                 className="flex items-center gap-1"
               >
                 <Wifi className="h-4 w-4" />
@@ -169,17 +156,17 @@ export default function Dashboard() {
                 className="z-50 w-48 rounded-2xl bg-white dark:bg-gray-800 shadow-2xl border border-gray-200 dark:border-gray-700 py-2"
               >
                 <DropdownMenuItem
-                  onClick={handleChangeEspIp}
+                  onClick={handleChangeHost}
                   className="flex items-center gap-2 px-4 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition cursor-pointer"
                 >
                   <Settings className="h-4 w-4 text-teal-500" />
-                  Change ESP32 IP
+                  Change Device Address
                 </DropdownMenuItem>
                 <DropdownMenuSeparator className="my-1 bg-gray-200 dark:bg-gray-700" />
-                {espIp && (
+                {hostAddress && (
                   <div className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">
-                    <p className="font-semibold">Current ESP32:</p>
-                    <p>{espIp}</p>
+                    <p className="font-semibold">Current Device:</p>
+                    <p>{hostAddress}</p>
                   </div>
                 )}
               </DropdownMenuContent>
@@ -187,25 +174,23 @@ export default function Dashboard() {
           </div>
         </header>
 
-        {/* Error banner */}
-        {lastError && (
+        {errorState && (
           <Alert variant="destructive" className="mb-4">
             <AlertTriangle className="h-4 w-4" />
-            <AlertTitle>Polling Error</AlertTitle>
-            <AlertDescription>{lastError}</AlertDescription>
+            <AlertTitle>Data Retrieval Error</AlertTitle>
+            <AlertDescription>{errorState}</AlertDescription>
           </Alert>
         )}
 
-        {/* Parking grid */}
         {isConnected ? (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-            {slots.map((slot) => {
-              const status = getSlotStatus(slot)
-              const isDisconnected = status === 'disconnected'
-              const isDanger = status === 'danger'
+            {units.map((unit) => {
+              const state = determineUnitState(unit)
+              const isDisconnected = state === 'disconnected'
+              const isDanger = state === 'danger'
               return (
                 <motion.div
-                  key={slot.slotId}
+                  key={unit.unitId}
                   layout
                   initial={{ opacity: 0.8 }}
                   animate={{ 
@@ -220,13 +205,13 @@ export default function Dashboard() {
                       ? "border-2 border-black"
                       : isDanger
                       ? "border-2 border-yellow-500 bg-red-600 text-white"
-                      : status === "occupied"
+                      : state === "occupied"
                       ? "border-2 border-red-400"
                       : "border-2 border-emerald-400"
                   )}
                 >
                   <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-xl font-semibold">Slot #{slot.slotId}</h2>
+                    <h2 className="text-xl font-semibold">Unit #{unit.unitId}</h2>
                     <div
                       className={cn(
                         "w-4 h-4 rounded-full",
@@ -234,7 +219,7 @@ export default function Dashboard() {
                           ? "bg-black"
                           : isDanger
                           ? "bg-white"
-                          : status === "occupied"
+                          : state === "occupied"
                           ? "bg-red-500"
                           : "bg-emerald-500"
                       )}
@@ -248,13 +233,13 @@ export default function Dashboard() {
                           ? ""
                           : isDanger
                           ? ""
-                          : status === "occupied"
+                          : state === "occupied"
                           ? "text-red-500"
                           : "text-emerald-500"
                       )}
                     />
                     <span className="font-medium capitalize">
-                      {isDisconnected ? 'Not connected' : status}
+                      {isDisconnected ? 'Not connected' : state}
                     </span>
                   </div>
                   <div className="flex items-center">
@@ -274,11 +259,9 @@ export default function Dashboard() {
                         ? " font-semibold" 
                         : "text-gray-600"
                     )}>                  
-                      Distance: {isDisconnected || slot.distance === null ? "N/A" : `${slot.distance.toFixed(1)} cm`}
+                      Range: {isDisconnected || unit.range === null ? "N/A" : `${unit.range.toFixed(1)} cm`}
                     </span>
                   </div>
-                  
-                  {/* No danger message */}
                 </motion.div>
               )
             })}
@@ -287,34 +270,33 @@ export default function Dashboard() {
           <div className="flex flex-col items-center justify-center py-16">
             <WifiOff className="h-12 w-12 text-gray-400 mb-4" />
             <p className="text-lg text-gray-600 dark:text-gray-400">
-              Please connect to your ESP32 to view slots
+              Please connect to your device to view units
             </p>
             <Button
-              onClick={() => setShowSetupModal(true)}
+              onClick={() => setShowConfigModal(true)}
               className="mt-4 bg-gradient-to-r from-teal-400 to-emerald-400 text-white hover:from-teal-500 hover:to-emerald-500"
             >
-              Set ESP32 IP
+              Set Device Address
             </Button>
           </div>
         )}
       </div>
 
-      {/* ESP IP setup dialog */}
       <ConnectionSetupModal
-        isOpen={showSetupModal}
+        isOpen={showConfigModal}
         onClose={() => {
-          if (!espIp) {
+          if (!hostAddress) {
             toast({
-              title: "IP Required",
-              description: "Enter your ESP32's IP address to proceed.",
+              title: "Address Required",
+              description: "Enter your device's address to proceed.",
               variant: "destructive",
             })
           } else {
-            setShowSetupModal(false)
+            setShowConfigModal(false)
           }
         }}
-        onSave={handleSetupEsp}
-        initialValue={espIp}
+        onSave={handleConfigureHost}
+        initialValue={hostAddress}
       />
     </div>
   )

@@ -2,83 +2,78 @@
 
 import { useState, useEffect, useRef } from "react"
 
-// Define parking-specific type with only occupied status and distance
-interface ParkingSlot {
-  slotId: number;
-  occupied: boolean;
-  distance: number | null; // distance in cm, null if invalid
+interface SpaceUnit {
+  unitId: number;
+  inUse: boolean;
+  range: number | null;
 }
 
-type HttpPollingReturn = {
-  parkingSlots: ParkingSlot[];
-  lastError: string | null;
-  start: (serverAddress: string) => void;
-  stop: () => void;
+type PollingHookReturn = {
+  spaceUnits: SpaceUnit[];
+  errorState: string | null;
+  beginPolling: (hostAddress: string) => void;
+  haltPolling: () => void;
 }
 
-// Helper function to determine if a string is an IP address
-const isIpAddress = (address: string): boolean => {
-  // Simple IPv4 validation regex
-  const ipRegex = /^(\d{1,3}\.){3}\d{1,3}$/;
-  return ipRegex.test(address);
+const validateIpFormat = (address: string): boolean => {
+  const ipPattern = /^(\d{1,3}\.){3}\d{1,3}$/;
+  return ipPattern.test(address);
 };
 
-export function useHttpPolling(initialServerAddress = ""): HttpPollingReturn {
-  const [parkingSlots, setParkingSlots] = useState<ParkingSlot[]>([])
-  const [lastError, setLastError] = useState<string | null>(null)
-  const intervalRef = useRef<NodeJS.Timeout | null>(null)
-  const serverAddressRef = useRef<string>(initialServerAddress)
+export function useHttpPolling(initialHostAddress = ""): PollingHookReturn {
+  const [spaceUnits, setSpaceUnits] = useState<SpaceUnit[]>([])
+  const [errorState, setErrorState] = useState<string | null>(null)
+  const pollingInterval = useRef<NodeJS.Timeout | null>(null)
+  const hostAddress = useRef<string>(initialHostAddress)
 
-  const fetchStatus = async () => {
+  const retrieveData = async () => {
     try {
-      const address = serverAddressRef.current;
+      const address = hostAddress.current;
       if (!address) {
-        setLastError("No server address provided");
+        setErrorState("Host address not configured");
         return;
       }
 
-      // Use HTTP for IP addresses and HTTPS for domains
-      const protocol = isIpAddress(address) ? "http" : "https";
-      const resp = await fetch(`${protocol}://${address}/`);
+      const scheme = validateIpFormat(address) ? "http" : "https";
+      const response = await fetch(`${scheme}://${address}/`);
       
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const jsonData = await response.json();
 
-      if (Array.isArray(data.slots)) {
-        const slots: ParkingSlot[] = data.slots.map((s: any) => ({
-          slotId: s.id,
-          occupied: s.occupied,
-          distance: typeof s.distance_cm === 'number' ? s.distance_cm : null,
+      if (Array.isArray(jsonData.spaces)) {
+        const units: SpaceUnit[] = jsonData.spaces.map((item: any) => ({
+          unitId: item.identifier,
+          inUse: item.in_use,
+          range: typeof item.range_cm === 'number' ? item.range_cm : null,
         }));
-        setParkingSlots(slots);
+        setSpaceUnits(units);
       }
 
-      setLastError(null);
+      setErrorState(null);
     } catch (err: any) {
-      console.error("Polling error", err);
-      setLastError(err.message);
+      console.error("Data retrieval error", err);
+      setErrorState(err.message);
     }
   };
 
-  const start = (serverAddress: string) => {
-    serverAddressRef.current = serverAddress;
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    // Fetch immediately then every 2 seconds
-    fetchStatus();
-    intervalRef.current = setInterval(fetchStatus, 2000);
+  const beginPolling = (hostAddress: string) => {
+    hostAddress.current = hostAddress;
+    if (pollingInterval.current) clearInterval(pollingInterval.current);
+    retrieveData();
+    pollingInterval.current = setInterval(retrieveData, 2000);
   };
 
-  const stop = () => {
-    if (intervalRef.current) {      
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
+  const haltPolling = () => {
+    if (pollingInterval.current) {      
+      clearInterval(pollingInterval.current);
+      pollingInterval.current = null;
     }
   };
 
   useEffect(() => {
-    if (initialServerAddress) start(initialServerAddress);
-    return stop;
-  }, [initialServerAddress]);
+    if (initialHostAddress) beginPolling(initialHostAddress);
+    return haltPolling;
+  }, [initialHostAddress]);
 
-  return { parkingSlots, lastError, start, stop };
+  return { spaceUnits, errorState, beginPolling, haltPolling };
 }

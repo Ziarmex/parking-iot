@@ -1,143 +1,125 @@
-// In-memory store for parking slots and reservations
-// In a production app, this would be replaced with a database
+// Ephemeral data store for space units and bookings
+// Production implementation would use persistent storage
 
-interface Slot {
-  slotId: number
-  occupied: boolean
-  reservedBy?: string
-  reservedUntil?: string // ISO timestamp
+interface SpaceUnit {
+  unitId: number
+  inUse: boolean
+  bookedBy?: string
+  bookedUntil?: string
 }
 
-interface Reservation {
-  id: string
-  slotId: number
-  userId: string
-  startTime: string
-  endTime: string
+interface Booking {
+  bookingId: string
+  unitId: number
+  userIdentifier: string
+  startTimestamp: string
+  endTimestamp: string
 }
 
-// Initialize with 6 empty parking slots
-const slots: Slot[] = Array.from({ length: 6 }, (_, i) => ({
-  slotId: i + 1,
-  occupied: false,
+const spaceUnits: SpaceUnit[] = Array.from({ length: 6 }, (_, i) => ({
+  unitId: i + 1,
+  inUse: false,
 }))
 
-let reservations: Reservation[] = []
+let activeBookings: Booking[] = []
 
-// Generate a unique ID
-function generateId(): string {
+function createUniqueId(): string {
   return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15)
 }
 
-// Get all slots
-export function getSlots(): Slot[] {
-  return slots
+export function getAllUnits(): SpaceUnit[] {
+  return spaceUnits
 }
 
-// Get a slot by ID
-export function getSlotById(slotId: number): Slot | undefined {
-  return slots.find((slot) => slot.slotId === slotId)
+export function getUnitById(unitId: number): SpaceUnit | undefined {
+  return spaceUnits.find((unit) => unit.unitId === unitId)
 }
 
-// Update slot occupancy
-export function updateSlotOccupancy(slotId: number, occupied: boolean): Slot | null {
-  const slotIndex = slots.findIndex((slot) => slot.slotId === slotId)
+export function modifyUnitStatus(unitId: number, inUse: boolean): SpaceUnit | null {
+  const unitIndex = spaceUnits.findIndex((unit) => unit.unitId === unitId)
 
-  if (slotIndex === -1) return null
+  if (unitIndex === -1) return null
 
-  slots[slotIndex] = {
-    ...slots[slotIndex],
-    occupied,
+  spaceUnits[unitIndex] = {
+    ...spaceUnits[unitIndex],
+    inUse,
   }
 
-  return slots[slotIndex]
+  return spaceUnits[unitIndex]
 }
 
-// Update multiple slots at once
-export function updateMultipleSlots(updates: { slotId: number; occupied: boolean }[]): void {
+export function modifyMultipleUnits(updates: { unitId: number; inUse: boolean }[]): void {
   updates.forEach((update) => {
-    const slotIndex = slots.findIndex((slot) => slot.slotId === update.slotId)
-    if (slotIndex !== -1) {
-      slots[slotIndex] = {
-        ...slots[slotIndex],
-        occupied: update.occupied,
+    const unitIndex = spaceUnits.findIndex((unit) => unit.unitId === update.unitId)
+    if (unitIndex !== -1) {
+      spaceUnits[unitIndex] = {
+        ...spaceUnits[unitIndex],
+        inUse: update.inUse,
       }
     }
   })
 }
 
-// Create a reservation
-export function createReservation(slotId: number, userId: string, durationMinutes: number): Reservation {
-  const startTime = new Date()
-  const endTime = new Date(startTime.getTime() + durationMinutes * 60 * 1000)
+export function addBooking(unitId: number, userIdentifier: string, durationMinutes: number): Booking {
+  const startTimestamp = new Date()
+  const endTimestamp = new Date(startTimestamp.getTime() + durationMinutes * 60 * 1000)
 
-  const reservation: Reservation = {
-    id: generateId(),
-    slotId,
-    userId,
-    startTime: startTime.toISOString(),
-    endTime: endTime.toISOString(),
+  const booking: Booking = {
+    bookingId: createUniqueId(),
+    unitId,
+    userIdentifier,
+    startTimestamp: startTimestamp.toISOString(),
+    endTimestamp: endTimestamp.toISOString(),
   }
 
-  reservations.push(reservation)
+  activeBookings.push(booking)
 
-  // Update the slot with reservation info
-  const slotIndex = slots.findIndex((slot) => slot.slotId === slotId)
-  if (slotIndex !== -1) {
-    slots[slotIndex] = {
-      ...slots[slotIndex],
-      reservedBy: userId,
-      reservedUntil: endTime.toISOString(),
+  const unitIndex = spaceUnits.findIndex((unit) => unit.unitId === unitId)
+  if (unitIndex !== -1) {
+    spaceUnits[unitIndex] = {
+      ...spaceUnits[unitIndex],
+      bookedBy: userIdentifier,
+      bookedUntil: endTimestamp.toISOString(),
     }
   }
 
-  // Schedule reservation expiration
   setTimeout(
     () => {
-      expireReservation(reservation.id)
+      invalidateBooking(booking.bookingId)
     },
     durationMinutes * 60 * 1000,
   )
 
-  return reservation
+  return booking
 }
 
-// Expire a reservation
-function expireReservation(reservationId: string): void {
-  const reservationIndex = reservations.findIndex((r) => r.id === reservationId)
+function invalidateBooking(bookingId: string): void {
+  const bookingIndex = activeBookings.findIndex((b) => b.bookingId === bookingId)
 
-  if (reservationIndex === -1) return
+  if (bookingIndex === -1) return
 
-  const reservation = reservations[reservationIndex]
+  const booking = activeBookings[bookingIndex]
 
-  // Remove reservation from the list
-  reservations = reservations.filter((r) => r.id !== reservationId)
+  activeBookings = activeBookings.filter((b) => b.bookingId !== bookingId)
 
-  // Update the slot to remove reservation info
-  const slotIndex = slots.findIndex((slot) => slot.slotId === reservation.slotId)
-  if (slotIndex !== -1) {
-    slots[slotIndex] = {
-      ...slots[slotIndex],
-      reservedBy: undefined,
-      reservedUntil: undefined,
+  const unitIndex = spaceUnits.findIndex((unit) => unit.unitId === booking.unitId)
+  if (unitIndex !== -1) {
+    spaceUnits[unitIndex] = {
+      ...spaceUnits[unitIndex],
+      bookedBy: undefined,
+      bookedUntil: undefined,
     }
   }
-
-  // Broadcast the update (this would be implemented in a real app)
-  // broadcastReservationExpired(reservation.slotId);
 }
 
-// Get all reservations
-export function getReservations(): Reservation[] {
-  return reservations
+export function getAllBookings(): Booking[] {
+  return activeBookings
 }
 
-// Get reservations for a specific slot
-export function getReservationsForSlot(slotId: number): Reservation[] {
-  return reservations.filter((r) => r.slotId === slotId)
+export function getBookingsForUnit(unitId: number): Booking[] {
+  return activeBookings.filter((b) => b.unitId === unitId)
 }
 
-// Get reservations for a specific user
-export function getReservationsForUser(userId: string): Reservation[] {
-  return reservations.filter((r) => r.userId === userId)
+export function getBookingsForUser(userIdentifier: string): Booking[] {
+  return activeBookings.filter((b) => b.userIdentifier === userIdentifier)
 }

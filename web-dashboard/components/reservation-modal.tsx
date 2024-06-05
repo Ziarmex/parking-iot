@@ -34,7 +34,7 @@ export function ReservationModal({ isOpen, onClose, onReserve }: ReservationModa
       <DialogContent className="sm:max-w-[425px] bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm border-teal-500/20">
         <DialogHeader>
           <DialogTitle className="text-2xl font-bold bg-gradient-to-r from-teal-500 to-emerald-500 bg-clip-text text-transparent">
-            Reserve Parking Slot
+            Reserve Space Unit
           </DialogTitle>
         </DialogHeader>
 
@@ -67,7 +67,7 @@ export function ReservationModal({ isOpen, onClose, onReserve }: ReservationModa
               disabled={isSubmitting}
               className="bg-gradient-to-r from-teal-500 to-emerald-500 text-white hover:from-teal-600 hover:to-emerald-600"
             >
-              {isSubmitting ? "Reserving..." : "Reserve Slot"}
+              {isSubmitting ? "Reserving..." : "Reserve Unit"}
             </Button>
           </DialogFooter>
         </form>

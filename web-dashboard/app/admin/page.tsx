@@ -25,80 +25,73 @@ import {
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 
-// --- slot type matches your HTTP JSON ---
-interface Slot {
-  slotId: number
-  occupied: boolean
-  distance: number | null
+interface SpaceUnit {
+  unitId: number
+  inUse: boolean
+  range: number | null
 }
 
 export default function AdminPage() {
   const router = useRouter()
 
-  // ESP IP + setup modal
-  const [espIp, setEspIp] = useState<string>("")
-  const [showSetupModal, setShowSetupModal] = useState(false)
+  const [hostAddress, setHostAddress] = useState<string>("")
+  const [showConfigModal, setShowConfigModal] = useState(false)
 
-  // Polling hook
-  const { parkingSlots: slots, lastError, start, stop } = useHttpPolling(espIp)
+  const { spaceUnits: units, errorState, beginPolling, haltPolling } = useHttpPolling(hostAddress)
   const [isLoading, setIsLoading] = useState(false)
 
-  // Load saved IP once
   useEffect(() => {
-    const saved = localStorage.getItem("esp_ip")
-    if (saved) {
-      setEspIp(saved)
-      start(saved)
+    const stored = localStorage.getItem("device_host")
+    if (stored) {
+      setHostAddress(stored)
+      beginPolling(stored)
       setIsLoading(true)
     } else {
-      setShowSetupModal(true)
+      setShowConfigModal(true)
     }
-  }, [start])
+  }, [beginPolling])
 
-  // Handle errors
   useEffect(() => {
-    if (lastError) {
-      toast({ title: "Polling Error", description: lastError, variant: "destructive" })
+    if (errorState) {
+      toast({ title: "Data Retrieval Error", description: errorState, variant: "destructive" })
       setIsLoading(false)
     } else {
       setIsLoading(false)
     }
-  }, [lastError])
+  }, [errorState])
 
-  // Save new IP & restart polling
-  const handleSetupEsp = (ip: string) => {
-    localStorage.setItem("esp_ip", ip)
-    setEspIp(ip)
-    setShowSetupModal(false)
-    toast({ title: "Starting polling", description: `http://${ip}/ every 1s` })
-    start(ip)
+  const handleConfigureHost = (address: string) => {
+    localStorage.setItem("device_host", address)
+    setHostAddress(address)
+    setShowConfigModal(false)
+    toast({ title: "Polling initiated", description: `http://${address}/ every 2s` })
+    beginPolling(address)
     setIsLoading(true)
   }
 
-  const isConnected = !!espIp && !lastError
+  const isConnected = !!hostAddress && !errorState
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <Toaster />
       <div className="container mx-auto p-6">
-        {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-center mb-6 space-y-4 sm:space-y-0">
-          <h1 className="text-2xl sm:text-3xl font-bold">Admin Dashboard</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold">Administration Panel</h1>
           <div className="flex items-center space-x-2">
             {isConnected ? (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  stop()
-                  setEspIp("")
-                  toast({ title: "Stopped polling" })
+                  haltPolling()
+                  setHostAddress("")
+                  toast({ title: "Polling halted" })
                 }}
               >
                 <WifiOff className="mr-1" /> Stop
               </Button>
             ) : (
-              <Button variant="outline" size="sm" onClick={() => setShowSetupModal(true)}>
+              <Button variant="outline" size="sm" onClick={() => setShowConfigModal(true)}>
                 <Wifi className="mr-1" /> Connect
               </Button>
             )}
@@ -109,20 +102,18 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Error */}
-        {lastError && (
+        {errorState && (
           <Badge variant="destructive" className="mb-4">
-            {lastError}
+            {errorState}
           </Badge>
         )}
 
-        {/* Slots Table */}
         <Card>
           <CardHeader>
-            <CardTitle>Parking Slots</CardTitle>
+            <CardTitle>Space Units</CardTitle>
             <CardDescription>
               {isConnected
-                ? `Polling http://${espIp}/ every 1s`
+                ? `Polling http://${hostAddress}/ every 2s`
                 : "Not connected"}
             </CardDescription>
           </CardHeader>
@@ -130,36 +121,36 @@ export default function AdminPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Slot ID</TableHead>
+                  <TableHead>Unit ID</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Distance (cm)</TableHead>
+                  <TableHead>Range (cm)</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading && (
               <></>
                 )}
-                {!isLoading && slots.length === 0 && (
+                {!isLoading && units.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={3} className="text-center py-4">
                       No data
                     </TableCell>
                   </TableRow>
                 )}
-                {slots.map((slot) => (
-                  <TableRow key={slot.slotId}>
-                    <TableCell>#{slot.slotId}</TableCell>
+                {units.map((unit) => (
+                  <TableRow key={unit.unitId}>
+                    <TableCell>#{unit.unitId}</TableCell>
                     <TableCell>
                       <Badge
-                        variant={slot.occupied ? "destructive" : "outline"}
+                        variant={unit.inUse ? "destructive" : "outline"}
                         className="capitalize"
                       >
-                        {slot.occupied ? "Occupied" : "Vacant"}
+                        {unit.inUse ? "In Use" : "Available"}
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      {slot.distance !== null
-                        ? slot.distance.toFixed(1)
+                      {unit.range !== null
+                        ? unit.range.toFixed(1)
                         : "—"}
                     </TableCell>
                   </TableRow>
@@ -170,22 +161,21 @@ export default function AdminPage() {
         </Card>
       </div>
 
-      {/* ESP IP Setup */}
       <ConnectionSetupModal
-        isOpen={showSetupModal}
+        isOpen={showConfigModal}
         onClose={() => {
-          if (!espIp) {
+          if (!hostAddress) {
             toast({
-              title: "IP Required",
-              description: "Please enter your ESP32’s IP address",
+              title: "Address Required",
+              description: "Please enter your device's address",
               variant: "destructive",
             })
           } else {
-            setShowSetupModal(false)
+            setShowConfigModal(false)
           }
         }}
-        onSave={handleSetupEsp}
-        initialValue={espIp}
+        onSave={handleConfigureHost}
+        initialValue={hostAddress}
       />
     </div>
   )

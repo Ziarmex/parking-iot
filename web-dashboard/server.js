@@ -3,61 +3,52 @@ const { parse } = require("url")
 const next = require("next")
 const WebSocket = require("ws")
 
-const dev = process.env.NODE_ENV !== "production"
-const app = next({ dev })
-const handle = app.getRequestHandler()
+const isDevelopment = process.env.NODE_ENV !== "production"
+const nextApp = next({ dev: isDevelopment })
+const requestHandler = nextApp.getRequestHandler()
 
-// WebSocket clients
-const clients = new Set()
+const activeConnections = new Set()
 
-// Broadcast a message to all clients
-function broadcast(message) {
-  clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(message)
+function distributeToAll(message) {
+  activeConnections.forEach((connection) => {
+    if (connection.readyState === WebSocket.OPEN) {
+      connection.send(message)
     }
   })
 }
 
-app.prepare().then(() => {
-  const server = createServer((req, res) => {
-    const parsedUrl = parse(req.url, true)
-    handle(req, res, parsedUrl)
+nextApp.prepare().then(() => {
+  const httpServer = createServer((req, res) => {
+    const urlData = parse(req.url, true)
+    requestHandler(req, res, urlData)
   })
 
-  // Create WebSocket server
-  const wss = new WebSocket.Server({ noServer: true })
+  const wsServer = new WebSocket.Server({ noServer: true })
 
-  wss.on("connection", (ws) => {
-    // Add client to the set
-    clients.add(ws)
-    console.log("WebSocket client connected. Total clients:", clients.size)
+  wsServer.on("connection", (ws) => {
+    activeConnections.add(ws)
+    console.log("New connection established. Active connections:", activeConnections.size)
 
-    // Handle messages from clients
     ws.on("message", (message) => {
       try {
-        // Simply relay all messages to all clients
-        // The ESP32 will handle the actual data storage and processing
-        broadcast(message.toString())
+        distributeToAll(message.toString())
       } catch (error) {
-        console.error("Error processing WebSocket message:", error)
+        console.error("Message distribution error:", error)
       }
     })
 
-    // Handle client disconnection
     ws.on("close", () => {
-      clients.delete(ws)
-      console.log("WebSocket client disconnected. Total clients:", clients.size)
+      activeConnections.delete(ws)
+      console.log("Connection closed. Active connections:", activeConnections.size)
     })
   })
 
-  // Handle WebSocket upgrade
-  server.on("upgrade", (request, socket, head) => {
+  httpServer.on("upgrade", (request, socket, head) => {
     const { pathname } = parse(request.url)
 
     if (pathname === "/ws") {
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit("connection", ws, request)
+      wsServer.handleUpgrade(request, socket, head, (ws) => {
+        wsServer.emit("connection", ws, request)
       })
     } else {
       socket.destroy()
@@ -65,8 +56,8 @@ app.prepare().then(() => {
   })
 
   const PORT = process.env.PORT || 3000
-  server.listen(PORT, (err) => {
+  httpServer.listen(PORT, (err) => {
     if (err) throw err
-    console.log(`> Ready on http://localhost:${PORT}`)
+    console.log(`> Server running on http://localhost:${PORT}`)
   })
 })
